@@ -140,3 +140,160 @@ literature()
 graph(false)
 meeting()
 graph(true)
+
+// Deterministic schematic. Only the stage totals come from the recorded run.
+function setupAtlas() {
+  const stages = {
+    base: [200,400,'综述中的基础图','从 5 份文献提取共用概念，连接材料、工艺、表征方法和性能指标。'],
+    professional: [350,580,'加入研究论文的专业图','沿用基础图的概念，补充 10 份研究文献中的试样、实验条件和性能关系。'],
+    meeting: [46,24,'组会提出的增量','沿证据追问后，单独记录本次组会输出的节点和关系，供会后核查。'],
+    final: [288,489,'组会后的最终图','叠加组会增量，合并同名同类节点，检查关系两端，保留可回查的证据。']
+  }
+  const canvas=document.getElementById('atlas')
+  const colors=['#3069e6','#089f90','#8b56dc','#ed8443']
+  const hubs=[
+    [0.21,0.38,0,'氧化铝'],[0.44,0.58,1,'热震循环'],[0.75,0.37,3,'残余强度'],
+    [0.56,0.25,2,'显微结构'],[0.68,0.74,2,'断口形貌'],[0.29,0.76,0,'试样'],
+    [0.35,0.19,1,'烧结温度'],[0.87,0.64,3,'强度保持率'],[0.10,0.63,0,'配方']
+  ]
+  let phase='final',focus=-1
+  function render() {
+    const w=canvas.clientWidth,h=canvas.clientHeight
+    if (!w || !h) return
+    const ratio=Math.min(3,window.devicePixelRatio||1)
+    canvas.width=w*ratio
+    canvas.height=h*ratio
+    const c=canvas.getContext('2d')
+    c.scale(ratio,ratio)
+    const small=w<490
+    const [count,edgeCount]=stages[phase]
+    let seed=309
+    function random(){
+      seed=(seed*16807)%2147483647
+      return seed/2147483647
+    }
+    const nodes=hubs.map(([x,y,t],i)=>({x:w*x,y:h*y,t,group:i,r:(small?6:8)+(i<4?2:0)}))
+    const edges=[]
+    for(let i=hubs.length;i<count;i++){
+      const group=i%hubs.length,center=nodes[group]
+      const angle=random()*Math.PI*2
+      const radius=.15+Math.sqrt(random())*.85
+      const x=center.x+Math.cos(angle)*radius*w*.135
+      const y=center.y+Math.sin(angle)*radius*h*.22
+      const size=1.25+random()**3*4.3
+      nodes.push({x,y,r:small ? size*.74 : size,t:center.t,group})
+    }
+    // Separate labels' anchor points and keep surrounding nodes inside the viewport.
+    for(let iteration=0;iteration<14;iteration++){
+      for(let i=hubs.length;i<nodes.length;i++){
+        const a=nodes[i]
+        for(let j=0;j<i;j++){
+          const b=nodes[j],dx=a.x-b.x,dy=a.y-b.y
+          const padding=a.r+b.r+(small?2.8:5)
+          if(Math.abs(dx)>padding || Math.abs(dy)>padding) continue
+          const d=Math.hypot(dx,dy)||.01
+          if(d>=padding) continue
+          const move=(padding-d)/d*(j<hubs.length?1:.5)
+          a.x+=dx*move
+          a.y+=dy*move
+          if(j>=hubs.length){ b.x-=dx*move; b.y-=dy*move }
+        }
+        a.x=Math.max(10,Math.min(w-10,a.x))
+        a.y=Math.max(12,Math.min(h-12,a.y))
+      }
+    }
+    if(phase!=='meeting'){
+      edges.push([0,1],[0,3],[0,6],[0,8],[1,2],[1,3],[1,5],[1,6],[2,3],[2,4],[2,7],[3,4],[4,7],[5,8],[5,0])
+    }
+    for(let i=hubs.length;i<count&&edges.length<edgeCount;i++){
+      const group=nodes[i].group
+      const parent=i<18 || random()<.52 ? group : group+9*Math.floor(random()*Math.floor(i/9))
+      edges.push([i,parent])
+    }
+    const connected=new Set(edges.map(([a,b])=>Math.min(a,b)*count+Math.max(a,b)))
+    while(edges.length<edgeCount){
+      const i=Math.floor(random()*count)
+      const j=Math.floor(random()*count)
+      const key=Math.min(i,j)*count+Math.max(i,j)
+      if(i===j || connected.has(key)) continue
+      if(Math.abs(nodes[i].x-nodes[j].x)>w*.27) continue
+      connected.add(key)
+      edges.push([i,j])
+    }
+    for(const [i,j] of edges){
+      const a=nodes[i],b=nodes[j]
+      const main=i<hubs.length && j<hubs.length
+      c.beginPath()
+      c.moveTo(a.x,a.y)
+      c.lineTo(b.x,b.y)
+      c.strokeStyle=a.t===b.t?colors[a.t]:'#6286bc'
+      const muted = focus !== -1 && a.t !== focus && b.t !== focus
+      c.globalAlpha = muted ? 0.05 : (main ? 0.52 : 0.28)
+      c.lineWidth=main?1.5:.85
+      c.stroke()
+    }
+    for(const [i,n] of nodes.entries()){
+      const selected=focus<0||n.t===focus
+      const color=colors[n.t]
+      c.fillStyle=color
+      if(i<hubs.length && selected){
+        c.globalAlpha=.11
+        c.beginPath()
+        c.arc(n.x,n.y,n.r+7,0,Math.PI*2)
+        c.fill()
+      }
+      c.beginPath()
+      c.arc(n.x,n.y,n.r,0,Math.PI*2)
+      c.globalAlpha=selected?(n.r>4?1:.75):.14
+      c.fill()
+      c.strokeStyle='white'
+      c.lineWidth=n.r>5?1.6:.6
+      c.stroke()
+    }
+    c.globalAlpha=1
+    c.font='600 '+(small?11:12)+'px -apple-system, sans-serif'
+    c.textAlign='center'
+    hubs.forEach((hub,i)=>{
+      const n=nodes[i]
+      if((focus>=0 && focus!==n.t) || (focus===-1 && i>=(small?4:7))) return
+      const name=hub[3]
+      const width=c.measureText(name).width+14
+      const x=Math.min(w-width/2-2,Math.max(width/2+2,n.x))
+      const y=n.y+(n.y<h*.5?-24:25)
+      c.beginPath()
+      c.roundRect(x-width/2,y-10,width,21,5)
+      c.fillStyle='rgba(255,255,255,.94)'
+      c.fill()
+      c.strokeStyle=colors[n.t]+'40'
+      c.lineWidth=1
+      c.stroke()
+      c.fillStyle='#263951'
+      c.fillText(name,x,y+4)
+    })
+  }
+  const filters=document.querySelectorAll('[data-type]')
+  for(const b of filters){
+    b.onclick=()=>{
+      const t=Number(b.dataset.type)
+      focus=focus===t?-1:t
+      for(const filter of filters)filter.setAttribute('aria-pressed',Number(filter.dataset.type)===focus)
+      render()
+    }
+  }
+  const phases=document.querySelectorAll('[data-phase]')
+  for(const button of phases){
+    button.onclick=()=>{
+      phase=button.dataset.phase
+      for(const b of phases)b.setAttribute('aria-pressed',b===button)
+      const [nodes,edges,title,description]=stages[phase]
+      document.getElementById('stage-title').textContent=title
+      document.getElementById('stage-description').textContent=description
+      document.getElementById('node-count').textContent=nodes
+      document.getElementById('edge-count').textContent=edges
+      render()
+    }
+  }
+  new ResizeObserver(render).observe(canvas)
+  render()
+}
+setupAtlas()
