@@ -100,3 +100,8 @@ body:has(dialog[open]) { overflow:hidden }
   dialog img { min-width:1100px }
 }
 @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto } }
+@media(max-width:340px) {
+  .buttons a { padding-inline:7px }
+  .buttons { gap:4px }
+  .subtitle { text-wrap:balance }
+}

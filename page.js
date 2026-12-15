@@ -95,7 +95,12 @@ function draw(){
   })
   c.fillStyle='#154b4b'
   c.font='bold 13px Arial'
-  c.fillText(values[active].toFixed(3),Math.min(w-28,Math.max(42,x(active))),y(values[active])-12)
+  const labelX=Math.min(w-28,Math.max(44,x(active)))
+  const labelY=values[active]<0 ? y(0)-12 : y(values[active])-12
+  c.fillStyle='rgba(255,255,255,.95)'
+  c.fillRect(labelX-24,labelY-13,48,16)
+  c.fillStyle=values[active]<0?'#aa4120':'#154b4b'
+  c.fillText(values[active].toFixed(3),labelX,labelY)
 }
 function refresh(){
   const turn=Number(slider.value)
