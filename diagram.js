@@ -182,6 +182,8 @@ function setupAtlas() {
     const group = i % clusterCount
     return {
       group, color:colors[group], type:Math.floor(group/3),
+      phase:i*2.39996, speed:1.65+.38*Math.sin(i*7.19),
+      orbit:1+.17*Math.cos(i*3.81),
       x:0, y:0, driftX:0, driftY:0, centerX:0, centerY:0
     }
   })
@@ -244,7 +246,7 @@ function setupAtlas() {
     return {points, edges:[...links.values()], strength:sparse ? .62 : .34}
   }
   const layouts = buttons.map((button,i)=>layout(button.dataset.phase,i))
-  let active=0, focus=-1, playing=true, manualTransition=false
+  let active=0, focus=-1, playing=true
   let width=0, height=0, visible=false, frame=0, previousTime=null
   let elapsed=0, motionTime=0, progress=1
   const weights=layouts.map((_,index)=>index===0 ? 1 : 0)
@@ -255,13 +257,13 @@ function setupAtlas() {
   // Different frequencies keep the motion continuous through the loop boundary.
   function updatePositions() {
     const time=motionTime/1000
-    const motion=reducedMotion.matches ? 0 : 1
+    const amplitude=reducedMotion.matches ? .48 : 1
     for(let i=0;i<clusterCount;i++){
       const phase=i*2.39996
       const speed=.78+.17*Math.cos(phase)
       const angle=time*speed+phase
-      drift[i].x=.024*Math.sin(angle)+.011*Math.sin(time*1.73+phase*3)
-      drift[i].y=.044*Math.cos(angle*1.24)+.017*Math.sin(time*1.47-phase*2)
+      drift[i].x=.013*Math.sin(angle)+.004*Math.sin(time*1.27+phase*3)
+      drift[i].y=.022*Math.cos(angle*1.24)+.006*Math.sin(time*1.34-phase*2)
     }
     for(let i=0;i<particles.length;i++){
       const p=particles[i]
@@ -276,10 +278,12 @@ function setupAtlas() {
       if(!total) continue
       p.centerX=x/total
       p.centerY=y/total
-      const angle=i*2.35+time*(1.04+.37*Math.sin(i*7.19))
+      // The two axes are in quadrature, so a turn on one axis keeps moving on the other.
+      const angle=p.phase+time*p.speed+.24*Math.sin(time*.83+p.phase)
+      const radius=p.orbit*(1+.13*Math.sin(time*1.17+i))
       const flow=drift[p.group]
-      p.driftX=motion*(flow.x+.012*Math.sin(angle)+.006*Math.cos(1.91*time+i))
-      p.driftY=motion*(flow.y+.024*Math.cos(angle*1.28)+.011*Math.sin(2.13*time-i))
+      p.driftX=amplitude*(flow.x+.025*radius*Math.cos(angle))
+      p.driftY=amplitude*(flow.y+.045*radius*Math.sin(angle))
     }
   }
 
@@ -349,7 +353,6 @@ function setupAtlas() {
       // A rapid manual switch continues from the visible mix, never a hard cut.
       from=weights.slice()
       active=index
-      manualTransition=!playing
       progress=0
       buttons.forEach((button,i)=>button.setAttribute('aria-pressed',i===active))
       const [nodes,relations,title,description]=stages[buttons[active].dataset.phase]
@@ -367,19 +370,18 @@ function setupAtlas() {
     schedule()
   }
   function schedule(){
-    if(!frame && visible && !document.hidden && (playing || (manualTransition && progress<1))){
+    if(!frame && visible && !document.hidden){
       frame=requestAnimationFrame(tick)
     }
   }
   function tick(now){
     frame=0
-    if(!visible || document.hidden || (!playing && !manualTransition)) return
+    if(!visible || document.hidden) return
     const delta=previousTime===null ? 0 : Math.min(80,now-previousTime)
     previousTime=now
-    if(playing){
-      elapsed+=delta
-      motionTime+=delta
-    }
+    // Pausing the slideshow pins the stage without stopping the underlying graph.
+    motionTime+=delta
+    if(playing) elapsed+=delta
     progress=Math.min(1,progress+delta/duration)
     if(elapsed>=period) select((active+1)%buttons.length)
     else draw()
@@ -388,7 +390,7 @@ function setupAtlas() {
   function syncPlayback(){
     previousTime=null
     play.classList.toggle('paused',!playing)
-    play.title=playing ? '暂停图谱轮播' : '播放图谱轮播'
+    play.title=playing ? '暂停轮播，节点继续移动' : '继续轮播'
     play.setAttribute('aria-label',play.title)
     schedule()
   }
@@ -406,7 +408,6 @@ function setupAtlas() {
   })
   play.onclick=()=>{
     playing=!playing
-    manualTransition=false
     syncPlayback()
   }
   reducedMotion.onchange=()=>{
