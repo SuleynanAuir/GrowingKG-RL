@@ -155,8 +155,8 @@ function setupAtlas() {
   const filters = [...document.querySelectorAll('[data-type]')]
   const play = document.getElementById('atlas-play')
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
-  const period = 4800
-  const duration = 1500
+  const period = 2600
+  const duration = 1150
   const palette = [
     ['#244ddd', '#258bf0', '#00b8da'],
     ['#008f91', '#0bb880', '#7bb933'],
@@ -182,17 +182,17 @@ function setupAtlas() {
     const group = i % clusterCount
     return {
       group, color:colors[group], type:Math.floor(group/3),
-      x:0, y:0, radius:0, opacity:0
+      x:0, y:0, driftX:0, driftY:0, centerX:0, centerY:0
     }
   })
 
-  // Compute each layout once. Each frame interpolates positions and link opacity.
-  const links = new Map()
+  // Keep independent edge sets so the outgoing and incoming graphs can overlap.
   function layout(phase, index) {
+    const links = new Map()
     const [size, count] = stages[phase]
     const anchors = centers[phase]
     const sparse = phase === 'meeting'
-    const points = particles.map(({group},i)=>{
+    const points = particles.slice(0,size).map(({group},i)=>{
       const [cx,cy] = anchors[group]
       const rank = Math.floor(i/clusterCount)
       const angle = rank*2.39996 + group*1.74 + index*.57
@@ -202,28 +202,19 @@ function setupAtlas() {
       const y = cy + Math.sin(angle)*distance*.196*spread
       const sizeVariation = Math.sin(i*74.37)*.5+.5
       const radius = rank===0 ? 8+group%3 : 1.65+sizeVariation**3*3.55
-      if (i>=size) return {x:cx, y:cy, radius:0, opacity:0}
       return {
         x:Math.max(.032, Math.min(.97,x)),
         y:Math.max(.056, Math.min(.92,y)),
-        radius: sparse ? radius+1.35 : radius,
-        opacity:1
+        radius: sparse ? radius+1.35 : radius
       }
     })
 
-    let added = 0
     function connect(a,b) {
-      if (a===b || added>=count) return
+      if (a===b || links.size>=count) return
       const key = Math.min(a,b)*maxNodes + Math.max(a,b)
-      if (!links.has(key)) {
-        const source = particles[a], target = particles[b]
-        const color = source.group===target.group ? source.color : '#7893bb'
-        links.set(key,{source,target,color,main:a<clusterCount && b<clusterCount,weights:[]})
-      }
-      const link = links.get(key)
-      if (link.weights[index]) return
-      link.weights[index] = sparse ? .62 : .34
-      added++
+      const source = particles[a], target = particles[b]
+      const color = source.group===target.group ? source.color : '#7893bb'
+      links.set(key,{source,target,color,main:a<clusterCount && b<clusterCount})
     }
     if (sparse) {
       // Spread the 24 incremental relations across the entire canvas.
@@ -244,43 +235,71 @@ function setupAtlas() {
         seed = seed*16807%2147483647
         return Math.floor(seed/2147483647*size)
       }
-      while(added<count){
+      while(links.size<count){
         const a=randomIndex(), b=randomIndex()
         const dx=points[a].x-points[b].x, dy=points[a].y-points[b].y
         if (Math.hypot(dx,dy*.5)<.24) connect(a,b)
       }
     }
-    return points
+    return {points, edges:[...links.values()], strength:sparse ? .62 : .34}
   }
   const layouts = buttons.map((button,i)=>layout(button.dataset.phase,i))
-  const edges = [...links.values()]
-  let active=0, focus=-1, playing=true
+  let active=0, focus=-1, playing=true, manualTransition=false
   let width=0, height=0, visible=false, frame=0, previousTime=null
   let elapsed=0, motionTime=0, progress=1
-  let from=layouts[0], startWeights=edges.map(e=>e.weights[0] || 0)
-  const mix=(a,b,t)=>a+(b-a)*t
-  const smooth=t=>t*t*t*(10+t*(-15+6*t))
+  const weights=layouts.map((_,index)=>index===0 ? 1 : 0)
+  let from=weights.slice()
+  const drift=colors.map(()=>({x:0,y:0}))
 
-  function draw() {
-    const t=smooth(progress)
-    const scale=Math.min(1,width/500+.15)
-    const target=layouts[active]
-    ctx.clearRect(0,0,width,height)
-    for(let i=0;i<maxNodes;i++){
-      const p=particles[i], a=from[i], b=target[i]
-      p.opacity=mix(a.opacity,b.opacity,t)
-      if(!p.opacity) continue
-      const float=reducedMotion.matches ? 0 : 1
-      p.x=mix(a.x,b.x,t)*width + float*2.5*Math.sin(i*2.35+motionTime*.00052)
-      p.y=mix(a.y,b.y,t)*height + float*2*Math.cos(i*1.73+motionTime*.00064)
-      p.radius=mix(a.radius,b.radius,t)*scale
+  // Combine a shared current in each community with smaller, independent orbits.
+  // Different frequencies keep the motion continuous through the loop boundary.
+  function updatePositions() {
+    const time=motionTime/1000
+    const motion=reducedMotion.matches ? 0 : 1
+    for(let i=0;i<clusterCount;i++){
+      const phase=i*2.39996
+      const speed=.78+.17*Math.cos(phase)
+      const angle=time*speed+phase
+      drift[i].x=.024*Math.sin(angle)+.011*Math.sin(time*1.73+phase*3)
+      drift[i].y=.044*Math.cos(angle*1.24)+.017*Math.sin(time*1.47-phase*2)
     }
-    for(let i=0;i<edges.length;i++){
-      const {source:a,target:b,weights,color,main}=edges[i]
-      const opacity=mix(startWeights[i],weights[active] || 0,t)
-      if(opacity<.002) continue
+    for(let i=0;i<particles.length;i++){
+      const p=particles[i]
+      let x=0, y=0, total=0
+      for(let j=0;j<layouts.length;j++){
+        const point=layouts[j].points[i]
+        if(!point || !weights[j]) continue
+        x+=point.x*weights[j]
+        y+=point.y*weights[j]
+        total+=weights[j]
+      }
+      if(!total) continue
+      p.centerX=x/total
+      p.centerY=y/total
+      const angle=i*2.35+time*(1.04+.37*Math.sin(i*7.19))
+      const flow=drift[p.group]
+      p.driftX=motion*(flow.x+.012*Math.sin(angle)+.006*Math.cos(1.91*time+i))
+      p.driftY=motion*(flow.y+.024*Math.cos(angle*1.28)+.011*Math.sin(2.13*time-i))
+    }
+  }
+
+  function paintLayer(layout,alpha,scale) {
+    // Move shared nodes along the same path, retaining a small separation as
+    // one layout dissolves into the next. Soften movement near the frame.
+    const follow=reducedMotion.matches ? 0 : .86
+    const {points,edges,strength}=layout
+    for(let i=0;i<points.length;i++){
+      const p=particles[i], point=points[i]
+      const x=point.x+(p.centerX-point.x)*follow
+      const y=point.y+(p.centerY-point.y)*follow
+      const roomX=Math.min(1,x*10,(1-x)*10)
+      const roomY=Math.min(1,y*6,(1-y)*6)
+      p.x=width*(x+p.driftX*roomX)
+      p.y=height*(y+p.driftY*roomY)
+    }
+    for(const {source:a,target:b,color,main} of edges){
       const muted=focus!==-1 && a.type!==focus && b.type!==focus
-      ctx.globalAlpha=opacity*(muted ? .13 : main ? 1.55 : 1)
+      ctx.globalAlpha=alpha*strength*(muted ? .13 : main ? 1.55 : 1)
       ctx.strokeStyle=color
       ctx.lineWidth=main ? 1.45 : .9
       ctx.beginPath()
@@ -288,25 +307,38 @@ function setupAtlas() {
       ctx.lineTo(b.x,b.y)
       ctx.stroke()
     }
-    for(let i=maxNodes-1;i>=0;i--){
-      const p=particles[i]
-      if(p.opacity<.01) continue
+    for(let i=points.length-1;i>=0;i--){
+      const p=particles[i], radius=points[i].radius*scale
       const muted=focus!==-1 && p.type!==focus
       ctx.fillStyle=p.color
       if(i<clusterCount && !muted){
-        ctx.globalAlpha=.13*p.opacity
+        ctx.globalAlpha=.13*alpha
         ctx.beginPath()
-        ctx.arc(p.x,p.y,p.radius*1.7,0,2*Math.PI)
+        ctx.arc(p.x,p.y,radius*1.7,0,2*Math.PI)
         ctx.fill()
       }
-      ctx.globalAlpha=p.opacity*(muted ? .13 : .97)
+      ctx.globalAlpha=alpha*(muted ? .13 : .97)
       ctx.beginPath()
-      ctx.arc(p.x,p.y,p.radius,0,2*Math.PI)
+      ctx.arc(p.x,p.y,radius,0,2*Math.PI)
       ctx.fill()
       ctx.strokeStyle='white'
-      ctx.lineWidth=Math.min(1.7,p.radius*.24)
+      ctx.lineWidth=Math.min(1.7,radius*.24)
       ctx.stroke()
     }
+  }
+
+  function draw() {
+    const t=progress*progress*(3-2*progress)
+    for(let i=0;i<layouts.length;i++){
+      weights[i]=from[i]*(1-t)+(i===active ? t : 0)
+    }
+    updatePositions()
+    const scale=Math.min(1,width/500+.15)
+    ctx.clearRect(0,0,width,height)
+    for(let i=0;i<layouts.length;i++){
+      if(i!==active && weights[i]>0) paintLayer(layouts[i],weights[i],scale)
+    }
+    if(weights[active]>0) paintLayer(layouts[active],weights[active],scale)
     ctx.globalAlpha=1
     buttons[active].style.setProperty('--progress',elapsed/period)
   }
@@ -314,20 +346,11 @@ function setupAtlas() {
   function select(index) {
     elapsed=0
     if(index!==active){
-      // Snapshot the current blend so a click midway through a morph stays continuous.
-      const t=smooth(progress)
-      const target=layouts[active]
-      from=target.map((point,i)=>({
-        x:mix(from[i].x,point.x,t), y:mix(from[i].y,point.y,t),
-        radius:mix(from[i].radius,point.radius,t),
-        opacity:mix(from[i].opacity,point.opacity,t)
-      }))
-      startWeights=edges.map((edge,i)=>mix(startWeights[i],edge.weights[active] || 0,t))
+      // A rapid manual switch continues from the visible mix, never a hard cut.
+      from=weights.slice()
       active=index
-      progress=reducedMotion.matches ? 1 : 0
-      if(reducedMotion.matches){
-        canvas.animate([{opacity:.45},{opacity:1}],{duration:420,easing:'ease-out'})
-      }
+      manualTransition=!playing
+      progress=0
       buttons.forEach((button,i)=>button.setAttribute('aria-pressed',i===active))
       const [nodes,relations,title,description]=stages[buttons[active].dataset.phase]
       document.getElementById('stage-title').textContent=title
@@ -344,13 +367,13 @@ function setupAtlas() {
     schedule()
   }
   function schedule(){
-    if(!frame && visible && !document.hidden && (playing || progress<1)){
+    if(!frame && visible && !document.hidden && (playing || (manualTransition && progress<1))){
       frame=requestAnimationFrame(tick)
     }
   }
   function tick(now){
     frame=0
-    if(!visible || document.hidden) return
+    if(!visible || document.hidden || (!playing && !manualTransition)) return
     const delta=previousTime===null ? 0 : Math.min(80,now-previousTime)
     previousTime=now
     if(playing){
@@ -381,9 +404,12 @@ function setupAtlas() {
       draw()
     }
   })
-  play.onclick=()=>{ playing=!playing; syncPlayback() }
+  play.onclick=()=>{
+    playing=!playing
+    manualTransition=false
+    syncPlayback()
+  }
   reducedMotion.onchange=()=>{
-    progress=1
     draw()
     syncPlayback()
   }
