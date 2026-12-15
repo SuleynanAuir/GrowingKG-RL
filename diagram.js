@@ -144,156 +144,263 @@ graph(true)
 // Deterministic schematic. Only the stage totals come from the recorded run.
 function setupAtlas() {
   const stages = {
-    base: [200,400,'综述中的基础图','从 5 份文献提取共用概念，连接材料、工艺、表征方法和性能指标。'],
-    professional: [350,580,'加入研究论文的专业图','沿用基础图的概念，补充 10 份研究文献中的试样、实验条件和性能关系。'],
-    meeting: [46,24,'组会提出的增量','沿证据追问后，单独记录本次组会输出的节点和关系，供会后核查。'],
+    base: [200,400,'文献基础图','从 5 份基础文献提取共用概念，连接材料、工艺、表征方法和性能指标。'],
+    professional: [350,580,'专业图谱','沿用基础图的概念，补充 10 份研究文献中的试样、实验条件和性能关系。'],
+    meeting: [46,24,'组会增量','沿证据追问后，单独记录本次组会输出的节点和关系，供会后核查。'],
     final: [288,489,'组会后的最终图','叠加组会增量，合并同名同类节点，检查关系两端，保留可回查的证据。']
   }
   const canvas=document.getElementById('atlas')
-  const colors=['#3069e6','#089f90','#8b56dc','#ed8443']
-  const hubs=[
-    [0.21,0.38,0,'氧化铝'],[0.44,0.58,1,'热震循环'],[0.75,0.37,3,'残余强度'],
-    [0.56,0.25,2,'显微结构'],[0.68,0.74,2,'断口形貌'],[0.29,0.76,0,'试样'],
-    [0.35,0.19,1,'烧结温度'],[0.87,0.64,3,'强度保持率'],[0.10,0.63,0,'配方']
+  const ctx = canvas.getContext('2d')
+  const buttons = [...document.querySelectorAll('[data-phase]')]
+  const filters = [...document.querySelectorAll('[data-type]')]
+  const play = document.getElementById('atlas-play')
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  const period = 4800
+  const duration = 1500
+  const palette = [
+    ['#244ddd', '#258bf0', '#00b8da'],
+    ['#008f91', '#0bb880', '#7bb933'],
+    ['#6444d8', '#a34be0', '#df4398'],
+    ['#f25457', '#f58928', '#e9b221']
   ]
-  let phase='final',focus=-1
-  function render() {
-    const w=canvas.clientWidth,h=canvas.clientHeight
-    if (!w || !h) return
-    const ratio=Math.min(3,window.devicePixelRatio||1)
-    canvas.width=w*ratio
-    canvas.height=h*ratio
-    const c=canvas.getContext('2d')
-    c.scale(ratio,ratio)
-    const small=w<490
-    const [count,edgeCount]=stages[phase]
-    let seed=309
-    function random(){
-      seed=(seed*16807)%2147483647
-      return seed/2147483647
+
+  // A cluster keeps its identity and hue as it moves between stages.
+  const centers = {
+    base: [[.18,.41],[.12,.66],[.31,.73], [.42,.51],[.32,.22],[.47,.78],
+           [.55,.24],[.63,.56],[.71,.78], [.77,.33],[.87,.58],[.90,.32]],
+    professional: [[.13,.30],[.15,.70],[.31,.49], [.37,.75],[.32,.18],[.52,.53],
+                   [.49,.19],[.63,.32],[.60,.79], [.78,.22],[.86,.46],[.80,.75]],
+    meeting: [[.12,.43],[.22,.72],[.26,.24], [.40,.50],[.46,.20],[.43,.78],
+              [.60,.30],[.57,.61],[.71,.76], [.76,.21],[.88,.43],[.84,.70]],
+    final: [[.14,.53],[.27,.75],[.23,.25], [.36,.42],[.45,.20],[.48,.65],
+            [.59,.38],[.63,.77],[.73,.55], [.76,.22],[.88,.43],[.83,.75]]
+  }
+  const clusterCount = palette.flat().length
+  const maxNodes = Math.max(...Object.values(stages).map(stage => stage[0]))
+  const colors = palette.flat()
+  const particles = Array.from({length:maxNodes}, (_,i) => {
+    const group = i % clusterCount
+    return {
+      group, color:colors[group], type:Math.floor(group/3),
+      x:0, y:0, radius:0, opacity:0
     }
-    const nodes=hubs.map(([x,y,t],i)=>({x:w*x,y:h*y,t,group:i,r:(small?6:8)+(i<4?2:0)}))
-    const edges=[]
-    for(let i=hubs.length;i<count;i++){
-      const group=i%hubs.length,center=nodes[group]
-      const angle=random()*Math.PI*2
-      const radius=.15+Math.sqrt(random())*.85
-      const x=center.x+Math.cos(angle)*radius*w*.135
-      const y=center.y+Math.sin(angle)*radius*h*.22
-      const size=1.25+random()**3*4.3
-      nodes.push({x,y,r:small ? size*.74 : size,t:center.t,group})
-    }
-    // Separate labels' anchor points and keep surrounding nodes inside the viewport.
-    for(let iteration=0;iteration<14;iteration++){
-      for(let i=hubs.length;i<nodes.length;i++){
-        const a=nodes[i]
-        for(let j=0;j<i;j++){
-          const b=nodes[j],dx=a.x-b.x,dy=a.y-b.y
-          const padding=a.r+b.r+(small?2.8:5)
-          if(Math.abs(dx)>padding || Math.abs(dy)>padding) continue
-          const d=Math.hypot(dx,dy)||.01
-          if(d>=padding) continue
-          const move=(padding-d)/d*(j<hubs.length?1:.5)
-          a.x+=dx*move
-          a.y+=dy*move
-          if(j>=hubs.length){ b.x-=dx*move; b.y-=dy*move }
-        }
-        a.x=Math.max(10,Math.min(w-10,a.x))
-        a.y=Math.max(12,Math.min(h-12,a.y))
+  })
+
+  // Compute each layout once. Each frame interpolates positions and link opacity.
+  const links = new Map()
+  function layout(phase, index) {
+    const [size, count] = stages[phase]
+    const anchors = centers[phase]
+    const sparse = phase === 'meeting'
+    const points = particles.map(({group},i)=>{
+      const [cx,cy] = anchors[group]
+      const rank = Math.floor(i/clusterCount)
+      const angle = rank*2.39996 + group*1.74 + index*.57
+      const distance = Math.sqrt(rank*clusterCount/size)
+      const spread = sparse ? .68 : 1
+      const x = cx + Math.cos(angle)*distance*.124*spread
+      const y = cy + Math.sin(angle)*distance*.196*spread
+      const sizeVariation = Math.sin(i*74.37)*.5+.5
+      const radius = rank===0 ? 8+group%3 : 1.65+sizeVariation**3*3.55
+      if (i>=size) return {x:cx, y:cy, radius:0, opacity:0}
+      return {
+        x:Math.max(.032, Math.min(.97,x)),
+        y:Math.max(.056, Math.min(.92,y)),
+        radius: sparse ? radius+1.35 : radius,
+        opacity:1
       }
-    }
-    if(phase!=='meeting'){
-      edges.push([0,1],[0,3],[0,6],[0,8],[1,2],[1,3],[1,5],[1,6],[2,3],[2,4],[2,7],[3,4],[4,7],[5,8],[5,0])
-    }
-    for(let i=hubs.length;i<count&&edges.length<edgeCount;i++){
-      const group=nodes[i].group
-      const parent=i<18 || random()<.52 ? group : group+9*Math.floor(random()*Math.floor(i/9))
-      edges.push([i,parent])
-    }
-    const connected=new Set(edges.map(([a,b])=>Math.min(a,b)*count+Math.max(a,b)))
-    while(edges.length<edgeCount){
-      const i=Math.floor(random()*count)
-      const j=Math.floor(random()*count)
-      const key=Math.min(i,j)*count+Math.max(i,j)
-      if(i===j || connected.has(key)) continue
-      if(Math.abs(nodes[i].x-nodes[j].x)>w*.27) continue
-      connected.add(key)
-      edges.push([i,j])
-    }
-    for(const [i,j] of edges){
-      const a=nodes[i],b=nodes[j]
-      const main=i<hubs.length && j<hubs.length
-      c.beginPath()
-      c.moveTo(a.x,a.y)
-      c.lineTo(b.x,b.y)
-      c.strokeStyle=a.t===b.t?colors[a.t]:'#6286bc'
-      const muted = focus !== -1 && a.t !== focus && b.t !== focus
-      c.globalAlpha = muted ? 0.05 : (main ? 0.52 : 0.28)
-      c.lineWidth=main?1.5:.85
-      c.stroke()
-    }
-    for(const [i,n] of nodes.entries()){
-      const selected=focus<0||n.t===focus
-      const color=colors[n.t]
-      c.fillStyle=color
-      if(i<hubs.length && selected){
-        c.globalAlpha=.11
-        c.beginPath()
-        c.arc(n.x,n.y,n.r+7,0,Math.PI*2)
-        c.fill()
-      }
-      c.beginPath()
-      c.arc(n.x,n.y,n.r,0,Math.PI*2)
-      c.globalAlpha=selected?(n.r>4?1:.75):.14
-      c.fill()
-      c.strokeStyle='white'
-      c.lineWidth=n.r>5?1.6:.6
-      c.stroke()
-    }
-    c.globalAlpha=1
-    c.font='600 '+(small?11:12)+'px -apple-system, sans-serif'
-    c.textAlign='center'
-    hubs.forEach((hub,i)=>{
-      const n=nodes[i]
-      if((focus>=0 && focus!==n.t) || (focus===-1 && i>=(small?4:7))) return
-      const name=hub[3]
-      const width=c.measureText(name).width+14
-      const x=Math.min(w-width/2-2,Math.max(width/2+2,n.x))
-      const y=n.y+(n.y<h*.5?-24:25)
-      c.beginPath()
-      c.roundRect(x-width/2,y-10,width,21,5)
-      c.fillStyle='rgba(255,255,255,.94)'
-      c.fill()
-      c.strokeStyle=colors[n.t]+'40'
-      c.lineWidth=1
-      c.stroke()
-      c.fillStyle='#263951'
-      c.fillText(name,x,y+4)
     })
-  }
-  const filters=document.querySelectorAll('[data-type]')
-  for(const b of filters){
-    b.onclick=()=>{
-      const t=Number(b.dataset.type)
-      focus=focus===t?-1:t
-      for(const filter of filters)filter.setAttribute('aria-pressed',Number(filter.dataset.type)===focus)
-      render()
+
+    let added = 0
+    function connect(a,b) {
+      if (a===b || added>=count) return
+      const key = Math.min(a,b)*maxNodes + Math.max(a,b)
+      if (!links.has(key)) {
+        const source = particles[a], target = particles[b]
+        const color = source.group===target.group ? source.color : '#7893bb'
+        links.set(key,{source,target,color,main:a<clusterCount && b<clusterCount,weights:[]})
+      }
+      const link = links.get(key)
+      if (link.weights[index]) return
+      link.weights[index] = sparse ? .62 : .34
+      added++
     }
+    if (sparse) {
+      // Spread the 24 incremental relations across the entire canvas.
+      for(let i=0;i<clusterCount;i++) {
+        connect(i,i+clusterCount)
+        connect(i+2*clusterCount,(i+3*clusterCount)%size)
+      }
+    } else {
+      for(let i=0;i<clusterCount-1;i++) connect(i,i+1)
+      for(const [a,b] of [[0,2],[1,3],[2,4],[3,5],[3,6],[4,6],[5,7],[5,8],[6,9],[7,9],[8,10],[9,11]]) connect(a,b)
+      for(let i=clusterCount;i<size;i++) {
+        const parent = i%3===0 && i>=2*clusterCount ? i-clusterCount : i%clusterCount
+        connect(i,parent)
+      }
+      // Neighbouring points form local communities with occasional cross-links.
+      let seed = 309
+      function randomIndex() {
+        seed = seed*16807%2147483647
+        return Math.floor(seed/2147483647*size)
+      }
+      while(added<count){
+        const a=randomIndex(), b=randomIndex()
+        const dx=points[a].x-points[b].x, dy=points[a].y-points[b].y
+        if (Math.hypot(dx,dy*.5)<.24) connect(a,b)
+      }
+    }
+    return points
   }
-  const phases=document.querySelectorAll('[data-phase]')
-  for(const button of phases){
-    button.onclick=()=>{
-      phase=button.dataset.phase
-      for(const b of phases)b.setAttribute('aria-pressed',b===button)
-      const [nodes,edges,title,description]=stages[phase]
+  const layouts = buttons.map((button,i)=>layout(button.dataset.phase,i))
+  const edges = [...links.values()]
+  let active=0, focus=-1, playing=true
+  let width=0, height=0, visible=false, frame=0, previousTime=null
+  let elapsed=0, motionTime=0, progress=1
+  let from=layouts[0], startWeights=edges.map(e=>e.weights[0] || 0)
+  const mix=(a,b,t)=>a+(b-a)*t
+  const smooth=t=>t*t*t*(10+t*(-15+6*t))
+
+  function draw() {
+    const t=smooth(progress)
+    const scale=Math.min(1,width/500+.15)
+    const target=layouts[active]
+    ctx.clearRect(0,0,width,height)
+    for(let i=0;i<maxNodes;i++){
+      const p=particles[i], a=from[i], b=target[i]
+      p.opacity=mix(a.opacity,b.opacity,t)
+      if(!p.opacity) continue
+      const float=reducedMotion.matches ? 0 : 1
+      p.x=mix(a.x,b.x,t)*width + float*2.5*Math.sin(i*2.35+motionTime*.00052)
+      p.y=mix(a.y,b.y,t)*height + float*2*Math.cos(i*1.73+motionTime*.00064)
+      p.radius=mix(a.radius,b.radius,t)*scale
+    }
+    for(let i=0;i<edges.length;i++){
+      const {source:a,target:b,weights,color,main}=edges[i]
+      const opacity=mix(startWeights[i],weights[active] || 0,t)
+      if(opacity<.002) continue
+      const muted=focus!==-1 && a.type!==focus && b.type!==focus
+      ctx.globalAlpha=opacity*(muted ? .13 : main ? 1.55 : 1)
+      ctx.strokeStyle=color
+      ctx.lineWidth=main ? 1.45 : .9
+      ctx.beginPath()
+      ctx.moveTo(a.x,a.y)
+      ctx.lineTo(b.x,b.y)
+      ctx.stroke()
+    }
+    for(let i=maxNodes-1;i>=0;i--){
+      const p=particles[i]
+      if(p.opacity<.01) continue
+      const muted=focus!==-1 && p.type!==focus
+      ctx.fillStyle=p.color
+      if(i<clusterCount && !muted){
+        ctx.globalAlpha=.13*p.opacity
+        ctx.beginPath()
+        ctx.arc(p.x,p.y,p.radius*1.7,0,2*Math.PI)
+        ctx.fill()
+      }
+      ctx.globalAlpha=p.opacity*(muted ? .13 : .97)
+      ctx.beginPath()
+      ctx.arc(p.x,p.y,p.radius,0,2*Math.PI)
+      ctx.fill()
+      ctx.strokeStyle='white'
+      ctx.lineWidth=Math.min(1.7,p.radius*.24)
+      ctx.stroke()
+    }
+    ctx.globalAlpha=1
+    buttons[active].style.setProperty('--progress',elapsed/period)
+  }
+
+  function select(index) {
+    elapsed=0
+    if(index!==active){
+      // Snapshot the current blend so a click midway through a morph stays continuous.
+      const t=smooth(progress)
+      const target=layouts[active]
+      from=target.map((point,i)=>({
+        x:mix(from[i].x,point.x,t), y:mix(from[i].y,point.y,t),
+        radius:mix(from[i].radius,point.radius,t),
+        opacity:mix(from[i].opacity,point.opacity,t)
+      }))
+      startWeights=edges.map((edge,i)=>mix(startWeights[i],edge.weights[active] || 0,t))
+      active=index
+      progress=reducedMotion.matches ? 1 : 0
+      if(reducedMotion.matches){
+        canvas.animate([{opacity:.45},{opacity:1}],{duration:420,easing:'ease-out'})
+      }
+      buttons.forEach((button,i)=>button.setAttribute('aria-pressed',i===active))
+      const [nodes,relations,title,description]=stages[buttons[active].dataset.phase]
       document.getElementById('stage-title').textContent=title
       document.getElementById('stage-description').textContent=description
       document.getElementById('node-count').textContent=nodes
-      document.getElementById('edge-count').textContent=edges
-      render()
+      document.getElementById('edge-count').textContent=relations
+      if(!reducedMotion.matches){
+        document.querySelector('.stage-copy').animate(
+          [{opacity:.4,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],
+          {duration:420,easing:'ease-out'})
+      }
+    }
+    draw()
+    schedule()
+  }
+  function schedule(){
+    if(!frame && visible && !document.hidden && (playing || progress<1)){
+      frame=requestAnimationFrame(tick)
     }
   }
-  new ResizeObserver(render).observe(canvas)
-  render()
+  function tick(now){
+    frame=0
+    if(!visible || document.hidden) return
+    const delta=previousTime===null ? 0 : Math.min(80,now-previousTime)
+    previousTime=now
+    if(playing){
+      elapsed+=delta
+      motionTime+=delta
+    }
+    progress=Math.min(1,progress+delta/duration)
+    if(elapsed>=period) select((active+1)%buttons.length)
+    else draw()
+    schedule()
+  }
+  function syncPlayback(){
+    previousTime=null
+    play.classList.toggle('paused',!playing)
+    play.title=playing ? '暂停图谱轮播' : '播放图谱轮播'
+    play.setAttribute('aria-label',play.title)
+    schedule()
+  }
+  buttons.forEach((button,i)=>button.onclick=()=>select(i))
+  filters.forEach((button,i)=>{
+    const [left,middle,right]=palette[i]
+    button.style.setProperty('--left',left)
+    button.style.setProperty('--middle',middle)
+    button.style.setProperty('--right',right)
+    button.onclick=()=>{
+      focus=focus===i ? -1 : i
+      filters.forEach((filter,j)=>filter.setAttribute('aria-pressed',j===focus))
+      draw()
+    }
+  })
+  play.onclick=()=>{ playing=!playing; syncPlayback() }
+  reducedMotion.onchange=()=>{
+    progress=1
+    draw()
+    syncPlayback()
+  }
+  document.addEventListener('visibilitychange',syncPlayback)
+  new IntersectionObserver(([entry])=>{
+    visible=entry.isIntersecting
+    syncPlayback()
+  }).observe(canvas)
+  new ResizeObserver(()=>{
+    width=canvas.clientWidth
+    height=canvas.clientHeight
+    const ratio=Math.min(2.5,window.devicePixelRatio || 1)
+    canvas.width=Math.round(width*ratio)
+    canvas.height=Math.round(height*ratio)
+    ctx.setTransform(ratio,0,0,ratio,0,0)
+    draw()
+  }).observe(canvas)
+  syncPlayback()
 }
 setupAtlas()

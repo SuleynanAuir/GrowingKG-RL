@@ -56,14 +56,19 @@ dd { color:#243e69; font:600 29px/1.08 Inter,Arial,sans-serif; margin:0; font-va
 .stage-switch,.case-steps { background:#eff3f9; border-radius:9px; padding:3px }
 .stage-switch button,.case-steps button { font-size:13px; padding:4px 18px; border-radius:7px }
 .stage-switch button[aria-pressed=true],.case-steps button[aria-pressed=true] { color:var(--blue); box-shadow:0 1px 5px #142d5a1a }
-.legend { gap:11px }
-.legend button { font-size:13px; gap:6px; padding:3px 7px; border-radius:6px }
-.legend button::before { content:""; width:9px; height:9px; border-radius:100%; background:var(--dot) }
+.stage-controls { display:flex; align-items:center; gap:10px }
+#atlas-play { display:grid; place-items:center; border:1px solid #cedbf2; border-radius:50%; width:32px; height:32px; flex:none; color:var(--blue); background:#f6f9ff }
+#atlas-play:hover { background:#e6efff }
+#atlas-play::before { content:""; width:4px; height:11px; border-inline:3px solid currentColor }
+#atlas-play.paused::before { width:0; height:0; border:6px solid transparent; border-left:9px solid currentColor; transform:translateX(4px) }
+.stage-switch button { position:relative; overflow:hidden; transition:background .3s,color .3s }
+.stage-switch button[aria-pressed=true]::after { content:""; position:absolute; bottom:0; left:0; width:100%; height:2px; background:#5287f2; transform-origin:left; transform:scaleX(var(--progress,0)) }
+.stage-copy dl div { min-width:56px }
+.stage-copy dl div+div { min-width:81px }
+.legend { gap:8px }
+.legend button { font-size:13px; gap:7px; padding:3px 6px; border-radius:6px }
+.legend button::before { content:""; width:9px; height:9px; border-radius:100%; margin:0 6px; background:var(--middle); box-shadow:-6px 0 var(--left),6px 0 var(--right) }
 .legend button:hover,.legend button[aria-pressed=true] { color:#21385c; background:#eff4fa; box-shadow:none }
-[data-type="0"] { --dot:#3069e6 }
-[data-type="1"] { --dot:#089f90 }
-[data-type="2"] { --dot:#8b56dc }
-[data-type="3"] { --dot:#ed8443 }
 .teaser { margin:18px auto 0; max-width:850px }
 .pipeline { display:grid; grid-template-columns:repeat(4,1fr); gap:20px; text-align:center }
 .pipeline>div { position:relative }
@@ -139,6 +144,11 @@ dialog::backdrop { background:#0b172be6 }
 dialog img { display:block; width:100%; border-radius:6px }
 dialog button { position:fixed; right:14px; top:12px; width:36px; height:36px; border-radius:50%; background:#fff; color:#172c48; font:26px Arial }
 body:has(dialog[open]) { overflow:hidden }
+@media(min-width:701px) and (max-width:900px) {
+  .stage-switch button[data-phase] { padding-inline:8px }
+  .stage-bar .legend { gap:2px }
+  .stage-bar .legend button { padding-inline:3px }
+}
 @media(max-width:850px) {
   .nav-shell { padding:0 20px; height:55px }
   .nav-shell>nav { display:none }
@@ -167,20 +177,23 @@ body:has(dialog[open]) { overflow:hidden }
   .stage-copy { padding:20px 18px 0; display:grid; grid-template-columns:1fr auto; align-items:center; column-gap:6px }
   .stage-copy .kicker { display:none }
   .stage-copy h2 { font-size:17px; line-height:1.45; text-wrap:balance }
-  .stage-copy p { grid-column:1/-1; grid-row:2; margin:10px 0 0; min-height:0; line-height:1.7 }
+  .stage-copy p { grid-column:1/-1; grid-row:2; margin:10px 0 0; min-height:3.4em; line-height:1.7 }
   .stage-copy dl { gap:10px; grid-column:2; grid-row:1 }
   dl div { gap:2px }
   dl div+div { padding-left:10px }
   dd { font-size:20px }
   dt,.map-caption { font-size:10px }
   #atlas { height:235px }
+  .stage-controls { width:100%; gap:6px }
+  .stage-copy dl div { min-width:34px }
+  .stage-copy dl div+div { min-width:44px }
   .stage-bar { flex-direction:column; gap:6px; padding:10px }
   .stage-switch { display:grid; grid-template-columns:1fr 1fr 1.25fr 1fr; width:100% }
   .stage-switch button,.case-steps button { font-size:12px; padding:5px 4px }
   .case { padding:17px }
   .case-steps { width:100%; justify-content:space-around }
   .case-heading { gap:4px 10px }
-  .legend button { font-size:12px }
+  .legend button { font-size:12px; padding-inline:3px; gap:5px }
   .plot-metrics { grid-template-columns:repeat(2,1fr); gap:14px; padding-left:4px }
   .plot-metrics div:nth-child(3) { padding-left:0; border:none }
   .plot-metrics strong { font-size:20px }

@@ -47,11 +47,11 @@
   <figure class="atlas" aria-label="图谱演化交互示意">
     <div class="stage-copy">
       <div class="kicker">Graph evolution</div>
-      <h2 id="stage-title">组会后的最终图</h2>
-      <p id="stage-description">叠加组会提出的关系，合并同名同类节点，检查关系两端，保留可回查的证据。</p>
-      <dl aria-live="polite">
-        <div><dt>节点</dt><dd id="node-count">288</dd></div>
-        <div><dt>关系</dt><dd id="edge-count">489</dd></div>
+      <h2 id="stage-title">文献基础图</h2>
+      <p id="stage-description">从 5 份基础文献提取共用概念，连接材料、工艺、表征方法和性能指标。</p>
+      <dl>
+        <div><dt>节点</dt><dd id="node-count">200</dd></div>
+        <div><dt>关系</dt><dd id="edge-count">400</dd></div>
       </dl>
     </div>
     <div class="map">
@@ -59,11 +59,14 @@
       <span class="map-caption">示意拓扑 · 数量取自本次实验</span>
     </div>
     <div class="stage-bar">
-      <div role="group" class="stage-switch" aria-label="切换图谱阶段">
-        <button aria-pressed="false" data-phase="base">基础图</button>
-        <button aria-pressed="false" data-phase="professional">专业图</button>
-        <button aria-pressed="false" data-phase="meeting">组会增量</button>
-        <button aria-pressed="true" data-phase="final">最终图</button>
+      <div class="stage-controls">
+        <button id="atlas-play" aria-label="暂停图谱轮播" title="暂停图谱轮播" aria-controls="atlas"></button>
+        <div role="group" class="stage-switch" aria-label="切换图谱阶段">
+          <button aria-pressed="true" data-phase="base">基础图</button>
+          <button aria-pressed="false" data-phase="professional">专业图</button>
+          <button aria-pressed="false" data-phase="meeting">组会增量</button>
+          <button aria-pressed="false" data-phase="final">最终图</button>
+        </div>
       </div>
       <div class="legend" role="group" aria-label="突出显示节点类型，再次点击取消">
         <button aria-pressed="false" data-type="0">材料</button>
