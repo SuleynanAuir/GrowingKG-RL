@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Growing Knowledge Graphs with RL-Guided Lab Meetings · Minghao LI</title>
+  <meta name="description" content="从材料论文的正文和图表构建知识图谱，回放强化学习策略引导的模拟科研组会，追踪每一次提问如何改变证据和回报。">
+  <meta property="og:image" content="https://suleynanauir.github.io/GrowingKG-RL/figures/meeting.webp">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./diagram.js"></script>
+  <script defer src="./replay.js"></script>
+  <script defer src="./page.js"></script>
+</head>
+<body id="top">
+<header>
+  <details id="menu">
+    <summary><span aria-hidden="true">☰</span> 目录 <span aria-hidden="true">⌄</span></summary>
+    <nav aria-label="页面目录">
+      <a href="#abstract">项目摘要</a><a href="#literature">PDF 与图表解析</a>
+      <a href="#growth">两阶段构图</a><a href="#meeting">模拟组会</a>
+      <a href="#replay">回报回放</a><a href="#results">最终图与结果</a>
+    </nav>
+  </details>
+  <h1>Growing Knowledge Graphs<br>with RL-Guided Lab Meetings</h1>
+  <p class="author"><a href="https://github.com/SuleynanAuir">Minghao LI</a></p>
+  <p class="subtitle">面向材料文献的生长型知识图谱与强化学习模拟组会</p>
+  <div class="buttons">
+    <a href="#literature"><span class="icon" data-icon="paper"></span>方法</a>
+    <a href="#replay"><span class="icon" data-icon="play"></span>组会回放</a>
+    <a href="#results"><span class="icon" data-icon="chart"></span>结果</a>
+    <a href="https://github.com/SuleynanAuir/GrowingKG-RL"><span class="icon" data-icon="github"></span>GitHub</a>
+  </div>
+</header>
+<main>
+  <figure class="teaser">
+    <div class="pipeline" role="img" aria-label="从论文中提取文字与图表，构建基础图和专业图，模拟组会沿证据追问，将核验后的增量叠加到图谱。">
+      <div><canvas width="660" height="522" id="papers"></canvas><b>文献解析</b><small>PDF &amp; Visual Evidence</small></div>
+      <div><canvas width="660" height="522" id="network"></canvas><b>图谱生长</b><small>Base → Professional</small></div>
+      <div><canvas width="660" height="522" id="discussion"></canvas><b>模拟组会</b><small>RL-Guided Discussion</small></div>
+      <div><canvas width="660" height="522" id="final"></canvas><b>证据回溯</b><small>Updated Graph</small></div>
+    </div>
+    <figcaption>一条“材料影响性能”的关系，能否追溯到具体试样、测试条件和原始图表？工作台把这些线索连到同一张图上，再通过模拟组会找出还缺哪些证据。</figcaption>
+  </figure>
+  <section id="abstract" class="tint">
+    <div class="article">
+      <h2>项目摘要</h2>
+      <p>两篇论文都提到氧化铝的抗热震性能，一篇报告循环次数，另一篇给出残余强度曲线。如果忽略冷却方式、温差和测试指标，直接比较两篇论文的结论，很容易把实验条件的差异当成材料本身的差异。</p>
+      <p>我们用综述建立材料、工艺和性能之间的基础关系，再把研究论文中的样品、条件和图表补到对应位置。模拟组会围绕这些关系提出问题。每次追问后，策略会记录找到的新证据、仍然缺失的信息和查证成本，用这些反馈决定下一步查什么。</p>
+    </div>
+  </section>
+  <section id="literature">
+    <h2>从 PDF 中找回图表的上下文</h2>
+    <figure>
+      <a class="zoom" href="./figures/evidence.webp"><img loading="lazy" src="./figures/evidence.webp" alt="文献解析中的图谱预览和单篇论文的逐图判读" width="2000" height="817"></a>
+      <figcaption>图 1　展开解析队列中的论文，可以同时检查图片、所在页和模型判读。点击截图可放大。</figcaption>
+    </figure>
+    <div class="article">
+      <p>论文的正文可能只写了“见图 3”，关键的温度、样品编号和单位却在图例里。系统逐页保存文字并提取嵌入图片。遇到矢量曲线或内联图像时，还会渲染整页，让坐标轴与图例留在一起。</p>
+      <p>视觉模型逐图记录观察结果、实验条件和不确定之处。每条记录都有文献标识、页码和图序。相同图片可以复用判读结果，各自的出处都会保留。全部图片处理并建立索引后，系统按页将图表证据和正文合并，交给构图流程。</p>
+    </div>
+  </section>
+  <section class="tint" id="growth">
+    <h2>从综述骨架到专业图谱</h2>
+    <figure>
+      <a class="zoom" href="./figures/graph.webp"><img loading="lazy" src="./figures/graph.webp" alt="左侧为彩色材料知识图谱，右侧为构图动作的逐步回报" width="2000" height="825"></a>
+      <figcaption>图 2　左侧显示实体和关系，右侧可按构图动作查看收益、执行成本和累计回报。</figcaption>
+    </figure>
+    <div class="article">
+      <h3>Base · 先建立共用概念</h3>
+      <p>用综述确定哪些对象需要建成节点，以及它们之间允许出现哪些关系。例如，氧化铝是材料，热震循环是测试过程，残余强度是性能指标。基础图保存这套概念及关系，供下一阶段沿用。</p>
+      <h3>Professional · 再补入具体实验</h3>
+      <p>导入研究论文后，系统沿用基础图，提取新的试样、制备工艺、测试条件和性能记录。核验一条关系时，策略会检查已有证据和先前的核验结果；原文、条件或引用发生变化后，可以再次核查。专业图保存为会前快照。</p>
+      <aside><strong>以抗热震试验为例</strong>　读到“残余强度提高”时，先沿图找到试样，再确认与哪组样品比较、经历多少次循环，以及图中的纵轴究竟是强度还是强度保持率。</aside>
+    </div>
+  </section>
+  <section id="meeting">
+    <h2>模拟组会如何决定下一问</h2>
+    <figure>
+      <a class="zoom" href="./figures/meeting.webp"><img loading="lazy" src="./figures/meeting.webp" alt="模拟组会完成后的工作台，展示知识图谱、追问回报及动作明细" width="2000" height="812"></a>
+      <figcaption>图 3　组会中，参与角色围绕同一条关系查证，工作台记录每一步调查和得分。</figcaption>
+    </figure>
+    <div class="article">
+      <p>进入组会前，系统从专业图准备讨论对象和证据卡。一张卡片可以指向一段原文。组会把支持材料、反例、适用条件和仍然缺少的信息分开记录，便于研究者逐条回查。</p>
+      <h3>强化学习策略如何使用反馈</h3>
+      <p>策略先估计每个候选问题能找到多少新信息，再扣除预计的检索和核查成本。某个角色在此前的追问中多次找到相关原文，后续向它提问的预期收益就会提高。已经查过的相同片段再次出现时，策略会降低重复追问的优先级。</p>
+      <p>实际回报按动作结算。例如，首次匹配一段相关原文可得 0.65 分。若这一步筛查了 1 张卡，成本为 0.03 分，净回报就是 0.62 分。没有找到新信息的动作也会产生查证成本。</p>
+    </div>
+  </section>
+  <section class="tint" id="replay">
+    <h2>回放一次真实运行的模拟组会</h2>
+    <div class="article"><p>本次模拟记录了 <b>23 次追问、204 个动作</b>。拖动滑块或点选曲线，查看每次追问的收益和成本。展开动作明细，可以逐项核对分数。</p></div>
+    <div class="plot">
+      <div class="plot-head"><strong>追问回报</strong><div class="switch"><button aria-pressed="true" id="sum">累计</button><button aria-pressed="false" id="step">单次</button></div></div>
+      <canvas id="chart" aria-label="23 次追问的累计或单次净回报，详细值可用下方滑块读取"></canvas>
+      <div class="controls"><button id="prev" aria-label="上一次追问">‹</button><input aria-label="选择追问" id="turn" type="range" min="1" max="23" value="23"><button id="next" aria-label="下一次追问">›</button></div>
+      <output id="readout" aria-live="polite"></output>
+      <details><summary id="show-actions">查看动作明细</summary>
+        <table><thead><tr><th>动作</th><th>收益</th><th>成本</th><th>净回报</th></tr></thead><tbody id="actions"></tbody></table>
+      </details>
+    </div>
+    <div class="article"><p>第 1 次追问的净回报为 +2.125。第 4 次追问回落了 0.345，说明这次查证的成本超过了新增收益。最终累计净回报为 <b>+13.82</b>。分数反映这套规则下的查证收益，材料结论的可信度还要回到原文和图表判断。</p></div>
+  </section>
+  <section id="results">
+    <div class="article">
+      <h2>最终图里有哪些变化？</h2>
+      <p>这次运行先用 5 份文献构建基础图，再加入 10 份研究文献。两个阶段共处理 208 页、310 项图像记录，其中包括整页渲染。下表列出同一次运行保存的图谱与组会结果。</p>
+      <table class="results">
+        <thead><tr><th>阶段</th><th>节点</th><th>关系</th><th>记录内容</th></tr></thead>
+        <tbody>
+          <tr><td>Base</td><td>200</td><td>400</td><td>基础概念及关系</td></tr>
+          <tr><td>Professional</td><td>350</td><td>580</td><td>组会开始前的完整快照</td></tr>
+          <tr><td>组会增量</td><td>46</td><td>24</td><td>本次模拟输出的补充图</td></tr>
+          <tr><td>最终图</td><td>288</td><td>489</td><td>叠加增量并整理后的读取结果</td></tr>
+        </tbody>
+      </table>
+      <h3>为什么最终图的节点更少？</h3>
+      <p>加载最终图时，工作台把组会增量叠加到专业图，跳过重复标识，检查每条边的两个端点，再合并同名同类节点并控制边密度。这些处理也会作用于会前数据，所以表中的节点数和关系数不能直接相加。</p>
+      <h3>如何复核一条新增关系？</h3>
+      <p>在最新组会运行页选择“下载完整子图”。从导出的 JSON 中筛选带有 <code>growth_overlay</code> 标记的关系，查找对应的更新决策和证据卡，再按文献名、页码与图序打开原文。若材料或测试条件仍有缺口，就将这条关系保留为待核验线索。</p>
+      <p class="note">以上数字来自单次材料文献实验。<a href="./replay.csv" download>下载 23 次追问的计分表（CSV）</a></p>
+    </div>
+  </section>
+</main>
+<footer><p>Growing Knowledge Graphs with RL-Guided Lab Meetings</p>
+  <p><a href="https://github.com/SuleynanAuir">Minghao LI</a> · <a href="https://github.com/SuleynanAuir/GrowingKG-RL">项目页源码</a> · <a href="#top">回到顶部 ↑</a></p>
+  <p>页面布局参考 <a href="https://horwitz.ai/probex/">ProbeX</a> 和 <a href="https://github.com/eliahuhorwitz/Academic-project-page-template">Academic Project Page Template</a>。</p>
+</footer>
+<dialog id="viewer"><button aria-label="关闭图片">×</button><img alt=""></dialog>
+</body>
+</html>
